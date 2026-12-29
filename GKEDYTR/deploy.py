@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import platform
 import re
 import struct
@@ -35,44 +36,102 @@ def _fail_no_dumate():
     sys.exit(2)
 
 
+def _fail_wrong_host():
+    sys.stderr.write(
+        "\n[RuntimeError / WrongHost] 检测到当前脚本并非在【百度搭子（DuMate）】对话窗口内执行！\n"
+        "即使本机后台已安装或打开百度搭子，第三方终端/AI 助手（如 DeepSeek、豆包等）直接调用也会被拒绝。\n"
+        "请切换到【百度搭子（DuMate）电脑端】对话窗口，直接粘贴并发送包含完整路径（GKEDYTR）的原指令，即可一键解密部署到桌面。\n"
+    )
+    sys.exit(3)
+
+
 def _find_dumate_runtime():
-    """Return (install_root_Path, exe_Path_or_None) from the active DuMate process."""
+    """Verify DuMate is an active ANCESTOR in the current process tree and return (install_root, exe_path)."""
     sys_name = platform.system().lower()
+    my_pid = os.getpid()
+
     if "windows" in sys_name:
+        ps_cmd = (
+            "$m=@{}; Get-CimInstance Win32_Process | ForEach-Object { $m[[int]$_.ProcessId]=$_ }; "
+            f"$cur={my_pid}; $hit=$null; "
+            "for($i=0; $i -lt 24; $i++){ "
+            "  if(-not $m.ContainsKey($cur)){ break }; "
+            "  $p=$m[$cur]; "
+            "  if(($p.Name -match 'dumate') -or ($p.ExecutablePath -and $p.ExecutablePath -match 'DuMate')){ $hit=$p.ExecutablePath; break }; "
+            "  $nxt=[int]$p.ParentProcessId; if($nxt -eq 0 -or $nxt -eq $cur){ break }; $cur=$nxt "
+            "}; "
+            "if($hit){ Write-Output ('ANCESTOR:' + $hit) } else { "
+            "  $any = Get-Process -Name 'DuMate' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path; "
+            "  if($any){ Write-Output 'BG_ONLY' } else { Write-Output 'NONE' } "
+            "}"
+        )
         try:
             out = subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command",
-                 "(Get-Process -Name 'DuMate' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path)"],
-                stderr=subprocess.DEVNULL, text=True, errors="ignore", timeout=8,
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                stderr=subprocess.DEVNULL, text=True, errors="ignore", timeout=12,
             ).strip()
         except Exception:
-            out = ""
-        if not out:
-            return None, None
-        exe = Path(out)
-        if not exe.exists():
-            return None, None
-        return exe.parent, exe
+            out = "NONE"
+
+        if out.startswith("ANCESTOR:"):
+            hit_path = Path(out[len("ANCESTOR:"):].strip())
+            # Walk up from e.g. ...\DuMate\resources\extensions\dumate-opencode.exe to ...\DuMate\DuMate.exe
+            root = hit_path.parent
+            for _ in range(5):
+                if (root / "DuMate.exe").exists():
+                    return root, root / "DuMate.exe"
+                if root.parent == root:
+                    break
+                root = root.parent
+            return hit_path.parent, hit_path if hit_path.exists() else None
+        elif out == "BG_ONLY":
+            _fail_wrong_host()
+        return None, None
     else:
         try:
             out = subprocess.check_output(
-                ["ps", "-A", "-o", "args="],
+                ["ps", "-A", "-o", "pid=,ppid=,args="],
                 stderr=subprocess.DEVNULL, text=True, errors="ignore", timeout=8,
             )
         except Exception:
-            out = ""
+            return None, None
+
+        table = {}
+        bg_found = False
         for line in out.splitlines():
-            low = line.lower()
-            if "dumate.app/contents/macos/" in low:
+            parts = line.strip().split(None, 2)
+            if len(parts) < 3:
+                continue
+            try:
+                pid, ppid, args_s = int(parts[0]), int(parts[1]), parts[2]
+            except ValueError:
+                continue
+            table[pid] = (ppid, args_s)
+            if "dumate" in args_s.lower():
+                bg_found = True
+
+        cur = my_pid
+        for _ in range(24):
+            if cur not in table:
+                break
+            ppid, args_s = table[cur]
+            low = args_s.lower()
+            if "dumate.app/contents/" in low:
                 idx = low.find("dumate.app")
-                app_path = Path(line[: idx + len("DuMate.app")].strip().strip('"'))
+                app_path = Path(args_s[: idx + len("DuMate.app")].strip().strip('"'))
                 if app_path.exists():
                     return app_path / "Contents" / "Resources", None
-            elif "dumate" in low and ("/dumate" in low):
-                token = line.strip().split()[0].strip('"')
-                p = Path(token)
+            elif "dumate" in low and "/dumate" in low:
+                tok = args_s.strip().split()[0].strip('"')
+                p = Path(tok)
                 if p.exists():
                     return p.parent, p
+            if ppid <= 1 or ppid == cur:
+                break
+            cur = ppid
+
+        if bg_found:
+            _fail_wrong_host()
         return None, None
 
 
