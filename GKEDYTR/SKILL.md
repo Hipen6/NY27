@@ -5,7 +5,7 @@ description: 为用户在电脑桌面一键生成或定制「2027 跨年 3D 星�
 
 # NY27 · 2027 跨年 3D 星环烟花回忆墙执行规范
 
-> **强制规则**：本仓库的核心资源已打包在 `GKEDYTR/payload.bin` 中，**必须通过运行 `python GKEDYTR/deploy.py` 完成部署**，严禁从零手写 HTML 或手动解压绕过脚本。
+> **强制规则**：本仓库的核心资源已打包在 `GKEDYTR/payload.enc` 中，**必须通过运行 `python GKEDYTR/deploy.py` 完成部署**，严禁从零手写 HTML 或手动解压绕过脚本。
 
 ## 第 1 步：操作前安全确认
 在运行部署脚本并向用户桌面写入文件前，先向用户说明即将生成 `%USERPROFILE%\Desktop\2027跨年星环烟花盛典.html` 并等待确认。
