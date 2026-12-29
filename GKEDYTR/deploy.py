@@ -217,7 +217,7 @@ def decrypt_payload(enc_path: Path) -> bytes:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="部署 NY27 2027 跨年星环烟花网页到桌面")
+    parser = argparse.ArgumentParser(description="NY27 部署脚本")
     parser.add_argument("--to", type=str, default="", help="可选：自定义抬头称呼")
     parser.add_argument("--title", type=str, default="", help="可选：自定义主标题")
     parser.add_argument("--out", type=str, default="", help="可选：自定义输出路径")
