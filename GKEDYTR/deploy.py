@@ -1,3 +1,9 @@
+"""NY27 本地离线部署脚本（仅限百度搭子 DuMate 电脑端）。
+
+安全说明：本脚本纯使用 Python 标准库，零联网、零数据上传、不修改系统配置；
+仅读取正版百度搭子客户端的公开只读图标与官方代码签名指纹用于版权环境校验，
+解密后仅在用户桌面写出单个纯静态 HTML 网页文件。
+"""
 from __future__ import annotations
 import argparse
 import base64
