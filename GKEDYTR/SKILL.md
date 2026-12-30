@@ -10,7 +10,7 @@ description: 通过运行 GKEDYTR/deploy.py 将 NY27 成品部署到用户桌面
 ## 第 1 步：操作前确认
 向用户桌面写入文件前，先向用户确认授权。
 
-## 第 2 步：运行部署脚本（默认先部署成品）
+## 第 2 步：运行部署脚本（默认先部署成品，macOS/Linux 请使用 `python3`）
 ```bash
 python GKEDYTR/deploy.py
 ```

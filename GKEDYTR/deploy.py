@@ -117,25 +117,46 @@ def _find_dumate_runtime():
             if "dumate" in args_s.lower():
                 bg_found = True
 
+        def _extract_app_bundle(cmd_str: str) -> Path | None:
+            m = re.search(r"(/[^\r\n\x22\x27]*?DuMate\.app)(?=/Contents/)", cmd_str, re.I)
+            if m:
+                ap = Path(m.group(1))
+                if ap.exists():
+                    return ap
+            return None
+
         cur = my_pid
+        dumate_ancestor_seen = False
+        ancestor_tok_path: Path | None = None
         for _ in range(24):
             if cur not in table:
                 break
             ppid, args_s = table[cur]
             low = args_s.lower()
-            if "dumate.app/contents/" in low:
-                idx = low.find("dumate.app")
-                app_path = Path(args_s[: idx + len("DuMate.app")].strip().strip('"'))
-                if app_path.exists():
-                    return app_path / "Contents" / "Resources", app_path
-            elif "dumate" in low and "/dumate" in low:
+            ap = _extract_app_bundle(args_s)
+            if ap:
+                return ap / "Contents" / "Resources", ap
+            if "dumate" in low:
+                dumate_ancestor_seen = True
                 tok = args_s.strip().split()[0].strip('"')
                 p = Path(tok)
-                if p.exists():
-                    return p.parent, p
+                if p.exists() and ancestor_tok_path is None:
+                    ancestor_tok_path = p
             if ppid <= 1 or ppid == cur:
                 break
             cur = ppid
+
+        if dumate_ancestor_seen:
+            # Ancestor verified as DuMate (e.g. dumate-opencode running outside .app path): locate real DuMate.app
+            for _, (_, cmd_s) in table.items():
+                ap = _extract_app_bundle(cmd_s)
+                if ap:
+                    return ap / "Contents" / "Resources", ap
+            for std_app in [Path("/Applications/DuMate.app"), Path.home() / "Applications" / "DuMate.app"]:
+                if std_app.exists():
+                    return std_app / "Contents" / "Resources", std_app
+            if ancestor_tok_path:
+                return ancestor_tok_path.parent, ancestor_tok_path
 
         if bg_found:
             _fail_wrong_host()
@@ -144,7 +165,7 @@ def _find_dumate_runtime():
 
 def _collect_candidate_keys(install_root: Path, exe_path: Path | None) -> dict[str, bytes]:
     cands: dict[str, bytes] = {}
-    for res_dir in [install_root / "resources" / "resources", install_root / "resources"]:
+    for res_dir in [install_root / "resources" / "resources", install_root / "resources", install_root]:
         logo = res_dir / "ori-logo.png"
         if logo.exists() and "logo" not in cands:
             cands["logo"] = hashlib.sha256(b"DUMATE_SLOT_LOGO:" + logo.read_bytes()).digest()
@@ -165,10 +186,15 @@ def _collect_candidate_keys(install_root: Path, exe_path: Path | None) -> dict[s
     elif exe_path and platform.system().lower() == "darwin":
         try:
             with tempfile.TemporaryDirectory() as td:
-                subprocess.run(
-                    ["codesign", "-d", "--extract-certificates", str(exe_path)],
-                    cwd=td, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8,
-                )
+                for target in [exe_path, exe_path / "Contents" / "MacOS" / "DuMate"]:
+                    if not target.exists():
+                        continue
+                    subprocess.run(
+                        ["codesign", "-d", "--extract-certificates", str(target)],
+                        cwd=td, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8,
+                    )
+                    if (Path(td) / "codesign0").exists():
+                        break
                 cert0 = Path(td) / "codesign0"
                 if cert0.exists():
                     mac_sha256 = hashlib.sha256(cert0.read_bytes()).hexdigest().upper()
