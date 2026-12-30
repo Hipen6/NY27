@@ -118,11 +118,16 @@ def _find_dumate_runtime():
                 bg_found = True
 
         def _extract_app_bundle(cmd_str: str) -> Path | None:
-            m = re.search(r"(/[^\r\n\x22\x27]*?DuMate\.app)(?=/Contents/)", cmd_str, re.I)
-            if m:
-                ap = Path(m.group(1))
-                if ap.exists():
-                    return ap
+            low_s = cmd_str.lower()
+            idx = low_s.find("dumate.app/contents/")
+            if idx == -1:
+                return None
+            prefix = cmd_str[: idx + len("DuMate.app")]
+            for i, ch in enumerate(prefix):
+                if ch == "/" and (i == 0 or prefix[i - 1] in " \t\"'="):
+                    ap = Path(prefix[i:])
+                    if ap.exists():
+                        return ap
             return None
 
         cur = my_pid
