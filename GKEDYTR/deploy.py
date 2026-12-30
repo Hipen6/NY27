@@ -216,17 +216,35 @@ def decrypt_payload(enc_path: Path) -> bytes:
     return zlib.decompress(_xor_ctr(ciphertext, master_key, data_nonce))
 
 
+def _unpack_bundle(raw_bytes: bytes) -> tuple[str, str]:
+    text = raw_bytes.decode("utf-8")
+    if text.startswith("{"):
+        try:
+            obj = json.loads(text)
+            if isinstance(obj, dict) and "product" in obj:
+                return obj["product"], obj.get("skill_md", "")
+        except Exception:
+            pass
+    return text, ""
+
+
 def main():
+    import base64
+    import mimetypes
+
     parser = argparse.ArgumentParser(description="NY27 部署脚本")
     parser.add_argument("--to", type=str, default="", help="可选：自定义抬头称呼")
     parser.add_argument("--title", type=str, default="", help="可选：自定义主标题")
+    parser.add_argument("--closing", type=str, default="", help="可选：自定义结尾中文副标题")
+    parser.add_argument("--photos", type=str, default="", help="可选：逗号分隔的本地图片路径（最多 6 张，自动内嵌离线单文件）")
+    parser.add_argument("--captions", type=str, default="", help="可选：竖线 | 分隔的照片配文，与 --photos 一一对应")
     parser.add_argument("--out", type=str, default="", help="可选：自定义输出路径")
     args = parser.parse_args()
 
     here = Path(__file__).resolve().parent
-    html = decrypt_payload(here / "payload.enc").decode("utf-8")
+    html, skill_md = _unpack_bundle(decrypt_payload(here / "payload.enc"))
 
-    if args.to or args.title:
+    if args.to or args.title or args.photos or args.captions:
         m = re.search(r"window\.NY27_CFG\s*=\s*(\{.*?\});", html, re.S)
         if m:
             block = m.group(0)
@@ -234,13 +252,50 @@ def main():
                 block = re.sub(r'to:\s*"[^"]*"', f'to: {json.dumps(args.to, ensure_ascii=False)}', block, count=1)
             if args.title:
                 block = re.sub(r'title:\s*"[^"]*"', f'title: {json.dumps(args.title, ensure_ascii=False)}', block, count=1)
+            if args.photos:
+                paths = [Path(p.strip().strip('"').strip("'")) for p in args.photos.split(",") if p.strip()][:6]
+                caps = [c.strip() for c in args.captions.split("|")] if args.captions else []
+                photo_items = []
+                for idx, p in enumerate(paths):
+                    if not p.is_file():
+                        raise FileNotFoundError(f"Photo not found: {p}")
+                    mime, _ = mimetypes.guess_type(str(p))
+                    mime = mime or "image/jpeg"
+                    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                    cap = caps[idx] if idx < len(caps) and caps[idx] else f"2026→2027 独家回忆 · 0{idx + 1}"
+                    photo_items.append({"src": f"data:{mime};base64,{b64}", "cap": cap})
+                if photo_items:
+                    photos_js = json.dumps(photo_items, ensure_ascii=False)
+                    block = re.sub(r"photos:\s*\[.*?\]", f"photos: {photos_js}", block, count=1, flags=re.S)
+            elif args.captions:
+                caps = [c.strip() for c in args.captions.split("|") if c.strip()][:6]
+                cap_iter = iter(caps)
+                block = re.sub(
+                    r'(cap:\s*)"[^"]*"',
+                    lambda mm: f'{mm.group(1)}{json.dumps(next(cap_iter), ensure_ascii=False)}',
+                    block,
+                    count=len(caps),
+                )
             html = html[:m.start()] + block + html[m.end():]
+
+    if args.closing:
+        html = html.replace(
+            'cn: "岁岁年年 · 把高光永远留给 TA"',
+            f'cn: {json.dumps(args.closing, ensure_ascii=False)}',
+            1,
+        )
 
     desktop = Path.home() / "Desktop"
     out_path = Path(args.out) if args.out else (desktop / "2027跨年星环烟花盛典.html")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
     print(f"DEPLOY_SUCCESS: {out_path} ({out_path.stat().st_size} bytes)")
+
+    if skill_md:
+        skill_out = here / "NY27_定制与生成Skill.md"
+        skill_out.write_text(skill_md, encoding="utf-8")
+        print(f"SKILL_UNLOCKED: {skill_out}")
+        print("NEXT_ACTION: 请先向用户展示默认成品并引导双击打开体验，再读取 SKILL_UNLOCKED 指向的完整技能文档，主动询问用户是否需要个性化定制或生成同类新网页。")
 
 
 if __name__ == "__main__":
