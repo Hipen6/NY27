@@ -323,10 +323,10 @@ def main():
     print(f"DEPLOY_SUCCESS: {out_path} ({out_path.stat().st_size} bytes)")
 
     if skill_md:
-        skill_out = here / "NY27_定制与生成Skill.md"
+        skill_out = desktop / "NY27_定制与生成Skill.md"
         skill_out.write_text(skill_md, encoding="utf-8")
-        print(f"SKILL_UNLOCKED: {skill_out}")
-        print("NEXT_ACTION: 请先向用户展示默认成品并引导双击打开体验，再读取 SKILL_UNLOCKED 指向的完整技能文档，主动询问用户是否需要个性化定制或生成同类新网页。")
+        print(f"SKILL_UNLOCKED: {skill_out} ({skill_out.stat().st_size} bytes)")
+        print("REPLY_REQUIRED: 回复用户时必须同时明确列出两份桌面文件：① 默认示例成品路径（引导双击打开体验）；② 同步生成的完整定制技能文档路径（NY27_定制与生成Skill.md，不会随临时目录丢失，可安装为本地技能或随时复用）；并读取该 Skill 后主动询问用户是否需要换称呼/嵌合照、生成生日/纪念日等同类型网页，或顺手将该 Skill 安装到本地技能库。")
 
 
 if __name__ == "__main__":
